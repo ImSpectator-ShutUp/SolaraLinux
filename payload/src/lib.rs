@@ -1,7 +1,13 @@
-//! Injected payload: receives a script over a local channel and answers.
-//! The Luau VM hook is not connected yet, so the reply confirms injection + IPC.
+//! Injected payload: carries the Luau VM into the target process.
+//!
+//! A script sent over the local channel runs inside the target, and everything
+//! it prints comes back to the caller - the console half of an executor,
+//! pointed at any process you are allowed to open.
 
+use mlua::{Lua, Value, Variadic};
+use std::cell::RefCell;
 use std::io::{Read, Write};
+use std::rc::Rc;
 
 /// Exported so the injector can call it after the module is loaded.
 #[no_mangle]
@@ -9,14 +15,65 @@ pub extern "C" fn solara_payload_start() {
     std::thread::spawn(server);
 }
 
-fn reply(script: &[u8]) -> String {
-    format!(
-        "[solara-payload] pid={} received {} bytes:\n{}\n--\n\
-         note: luau vm hook not connected. this confirms injection + ipc only.\n",
-        std::process::id(),
-        script.len(),
-        String::from_utf8_lossy(script)
-    )
+fn show(v: &Value) -> String {
+    match v {
+        Value::Nil => "nil".to_string(),
+        Value::Boolean(b) => b.to_string(),
+        Value::Integer(i) => i.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.to_string_lossy().to_string(),
+        Value::Table(_) => "table".to_string(),
+        Value::Function(_) => "function".to_string(),
+        Value::Thread(_) => "thread".to_string(),
+        Value::UserData(_) => "userdata".to_string(),
+        _ => "value".to_string(),
+    }
+}
+
+/// Runs the script on a fresh Luau state and returns whatever it printed.
+fn run_script(script: &str) -> String {
+    let lua = Lua::new();
+    let out = Rc::new(RefCell::new(String::new()));
+
+    let sink = out.clone();
+    match lua.create_function(move |_, args: Variadic<Value>| {
+        let line = args.iter().map(show).collect::<Vec<_>>().join("\t");
+        let mut buf = sink.borrow_mut();
+        buf.push_str(&line);
+        buf.push('\n');
+        Ok(())
+    }) {
+        Ok(f) => {
+            if let Err(e) = lua.globals().set("print", f) {
+                return format!("error: could not set print: {e}");
+            }
+        }
+        Err(e) => return format!("error: could not create print: {e}"),
+    }
+
+    let sink = out.clone();
+    if let Ok(f) = lua.create_function(move |_, args: Variadic<Value>| {
+        let line = args.iter().map(show).collect::<Vec<_>>().join("\t");
+        let mut buf = sink.borrow_mut();
+        buf.push_str("[warn] ");
+        buf.push_str(&line);
+        buf.push('\n');
+        Ok(())
+    }) {
+        let _ = lua.globals().set("warn", f);
+    }
+
+    if let Err(e) = lua.load(script).set_name("script").exec() {
+        let mut buf = out.borrow_mut();
+        buf.push_str(&format!("error: {e}\n"));
+    }
+
+    let text = out.borrow().clone();
+    if text.is_empty() {
+        "(script produced no output)".to_string()
+    } else {
+        text
+    }
 }
 
 fn serve_stream<S: Read + Write>(mut s: S) {
@@ -33,7 +90,9 @@ fn serve_stream<S: Read + Write>(mut s: S) {
         if s.read_exact(&mut buf).is_err() {
             return;
         }
-        let resp = reply(&buf);
+        let script = String::from_utf8_lossy(&buf).to_string();
+        let body = run_script(&script);
+        let resp = format!("[solara-payload pid={}]\n{}", std::process::id(), body);
         let rb = resp.as_bytes();
         let _ = s.write_all(&(rb.len() as u32).to_le_bytes());
         let _ = s.write_all(rb);
