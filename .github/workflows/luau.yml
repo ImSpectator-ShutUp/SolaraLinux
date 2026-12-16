@@ -1,0 +1,30 @@
+name: Luau runner
+
+on:
+  push:
+    branches: ["windows"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build
+      run: cargo build --release -p luau-run
+
+    - name: Run the demo script
+      shell: pwsh
+      run: |
+        .\target\release\luau-run.exe --file luau-run\hello.luau
+        .\target\release\luau-run.exe "print('inline ok', 1 + 1)"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: luau-run-windows-x64
+        path: target/release/luau-run.exe
