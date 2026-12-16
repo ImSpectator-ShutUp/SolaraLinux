@@ -57,10 +57,18 @@ fn parse_hex_bytes(s: &str) -> Vec<u8> {
         .collect()
 }
 
-fn find_processes() {
-    let targets = sober::find_targets();
+fn find_processes(filter: &str) {
+    let targets = if filter.is_empty() {
+        sober::find_targets()
+    } else {
+        sober::find_named(filter)
+    };
     if targets.is_empty() {
-        println!("no roblox/wine/sober process found");
+        if filter.is_empty() {
+            println!("no roblox/wine/sober process found");
+        } else {
+            println!("no process matching '{filter}'");
+        }
         return;
     }
     println!("{:>8}  {:<10} {:<20} {}", "pid", "flatpak", "ns", "cmdline");
@@ -269,15 +277,15 @@ fn usage() {
         "solara - linux roblox process toolkit"
     };
     let inject_usage = if cfg!(windows) {
-        "  solara inject <pid> <path.dll>     CreateRemoteThread + LoadLibraryW inject"
+        "  solara inject <pid> [path.dll]     CreateRemoteThread + LoadLibraryW inject"
     } else {
-        "  solara inject <pid> <path.so>      ptrace+dlopen inject a shared object"
+        "  solara inject <pid> [path.so]      ptrace+dlopen inject a shared object"
     };
     println!(
         "{head}\n\
          \n\
          recon:\n\
-         \x20 solara find                       list roblox/wine processes\n\
+         \x20 solara find [name]                targets (any process name if given)\n\
          \x20 solara maps <pid> [filter]        memory map of a process\n\
          \x20 solara scan <pid> <hex>           scan writable regions for a byte pattern\n\
          \n\
@@ -318,7 +326,7 @@ fn main() {
 
     match cmd {
         "--child" => child_mode(),
-        "find" => find_processes(),
+        "find" => find_processes(args.get(2).map(String::as_str).unwrap_or("")),
         "maps" => {
             let pid = pid();
             let filter = args.get(3).cloned().unwrap_or_default().to_lowercase();
@@ -367,7 +375,7 @@ fn main() {
         "sober" => {
             let sub = args.get(2).map(String::as_str).unwrap_or("find");
             match sub {
-                "find" => find_processes(),
+                "find" => find_processes(""),
                 "info" => {
                     let pid = args
                         .get(3)
@@ -395,8 +403,13 @@ fn main() {
         }
         "inject" => {
             let pid = pid();
-            let so = args.get(3).unwrap_or_else(|| die("usage: solara inject <pid> <path.so>"));
-            inject::inject_so(pid, so, None).unwrap_or_else(|e| die(&e));
+            let so = match args.get(3) {
+                Some(path) => path.clone(),
+                None => payload_path().unwrap_or_else(|| {
+                    die("payload not found (build it: cargo build --release -p payload)")
+                }),
+            };
+            inject::inject_so(pid, &so, None).unwrap_or_else(|e| die(&e));
             println!("injected {so} into pid {pid}");
         }
         "exec" => {
