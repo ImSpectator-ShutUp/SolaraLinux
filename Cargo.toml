@@ -3,6 +3,10 @@ name = "solara"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# embeds payload.dll/libpayload.so inside the binary, so one file is enough
+embedded-payload = []
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
