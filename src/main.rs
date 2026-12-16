@@ -28,7 +28,7 @@ mod trace;
 mod ui;
 
 use std::env;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, exit};
 use std::time::Duration;
@@ -121,7 +121,43 @@ fn child_mode() {
     }
 }
 
+#[cfg(feature = "embedded-payload")]
+const EMBEDDED_PAYLOAD: &[u8] = include_bytes!(env!("SOLARA_PAYLOAD_DLL"));
+
+#[cfg(not(feature = "embedded-payload"))]
+const EMBEDDED_PAYLOAD: &[u8] = &[];
+
+/// Writes the payload that travels inside the binary to a temp file and returns
+/// its path, so a single .exe is enough to inject.
+fn extract_embedded() -> Option<String> {
+    let dir = env::temp_dir().join("solara");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = if cfg!(windows) { "payload.dll" } else { "libpayload.so" };
+    let path = dir.join(name);
+    let fresh = std::fs::metadata(&path)
+        .map(|meta| meta.len() as usize == EMBEDDED_PAYLOAD.len())
+        .unwrap_or(false);
+    if fresh {
+        return Some(path.display().to_string());
+    }
+    if std::fs::write(&path, EMBEDDED_PAYLOAD).is_ok() {
+        return Some(path.display().to_string());
+    }
+    let alt = dir.join(if cfg!(windows) {
+        format!("payload-{}.dll", std::process::id())
+    } else {
+        format!("libpayload-{}.so", std::process::id())
+    });
+    std::fs::write(&alt, EMBEDDED_PAYLOAD).ok()?;
+    Some(alt.display().to_string())
+}
+
 pub(crate) fn payload_path() -> Option<String> {
+    if !EMBEDDED_PAYLOAD.is_empty() {
+        if let Some(extracted) = extract_embedded() {
+            return Some(extracted);
+        }
+    }
     let exe = env::current_exe().ok()?;
     let dir = exe.parent()?;
     #[cfg(unix)]
@@ -266,6 +302,12 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let Some(cmd) = args.get(1).map(String::as_str) else {
         usage();
+        if std::io::stdin().is_terminal() {
+            println!();
+            println!("press enter to close");
+            let mut wait = String::new();
+            let _ = std::io::stdin().read_line(&mut wait);
+        }
         return;
     };
     let pid = || -> i32 {
