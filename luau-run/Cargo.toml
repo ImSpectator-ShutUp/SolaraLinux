@@ -1,0 +1,11 @@
+[package]
+name = "luau-run"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mlua = { version = "0.9", features = ["luau", "vendored"] }
+
+[[bin]]
+name = "luau-run"
+path = "src/main.rs"
