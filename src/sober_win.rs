@@ -52,8 +52,7 @@ pub fn enter_and_exec(_pid: i32, _args: &[String]) -> Result<(), String> {
     Err("not available on windows: there are no namespaces to enter".into())
 }
 
-pub fn find_targets() -> Vec<(i32, String, Option<String>)> {
-    let needles = ["roblox", "wine", "vinegar", "grapejuice"];
+fn snapshot() -> Vec<(i32, String)> {
     let mut found = Vec::new();
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snap.is_null() || snap as isize == -1 {
@@ -68,10 +67,10 @@ pub fn find_targets() -> Vec<(i32, String, Option<String>)> {
             .iter()
             .position(|c| *c == 0)
             .unwrap_or(entry.exe_file.len());
-        let exe = String::from_utf16_lossy(&entry.exe_file[..end]);
-        if needles.iter().any(|n| exe.to_lowercase().contains(n)) {
-            found.push((entry.process_id as i32, exe, None));
-        }
+        found.push((
+            entry.process_id as i32,
+            String::from_utf16_lossy(&entry.exe_file[..end]),
+        ));
         entry.size = std::mem::size_of::<ProcessEntry32>() as u32;
         ok = unsafe { Process32NextW(snap, &mut entry) };
     }
@@ -79,4 +78,23 @@ pub fn find_targets() -> Vec<(i32, String, Option<String>)> {
         CloseHandle(snap);
     }
     found
+}
+
+pub fn find_targets() -> Vec<(i32, String, Option<String>)> {
+    let needles = ["roblox", "wine", "vinegar", "grapejuice"];
+    snapshot()
+        .into_iter()
+        .filter(|(_, exe)| needles.iter().any(|n| exe.to_lowercase().contains(n)))
+        .map(|(pid, exe)| (pid, exe, None))
+        .collect()
+}
+
+/// Any process whose exe name contains the filter - Terminal.exe, notepad, yours.
+pub fn find_named(filter: &str) -> Vec<(i32, String, Option<String>)> {
+    let needle = filter.to_lowercase();
+    snapshot()
+        .into_iter()
+        .filter(|(_, exe)| exe.to_lowercase().contains(&needle))
+        .map(|(pid, exe)| (pid, exe, None))
+        .collect()
 }
