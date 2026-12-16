@@ -23,6 +23,13 @@ jobs:
         SOLARA_PAYLOAD_DLL: ${{ github.workspace }}/target/release/payload.dll
       run: cargo build --release -p solara --features embedded-payload
 
+    - name: Build luau-run
+      run: cargo build --release -p luau-run
+
+    - name: Check luau-run prints
+      shell: pwsh
+      run: .\target\release\luau-run.exe "print('Olá! aqui é o Novoline')"
+
     - name: Verify the exe works alone
       shell: pwsh
       run: |
@@ -32,11 +39,13 @@ jobs:
 
     - uses: actions/upload-artifact@v4
       with:
-        name: solara-windows-x64
-        path: target/release/solara.exe
+        name: windows-x64
+        path: |
+          target/release/solara.exe
+          target/release/luau-run.exe
 
     - name: Publish release asset
       if: startsWith(github.ref, 'refs/tags/')
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: gh release create ${{ github.ref_name }} target/release/solara.exe --generate-notes --title "solara ${{ github.ref_name }}"
+      run: gh release create ${{ github.ref_name }} target/release/solara.exe target/release/luau-run.exe --generate-notes --title "novoline tools ${{ github.ref_name }}"
