@@ -22,3 +22,8 @@ jobs:
       run: cargo build --release --verbose
     - name: Test
       run: cargo test --verbose
+    - name: Selftest (attach, read, write, scan)
+      run: .\target\release\solara.exe selftest
+    - name: Inject test (LoadLibraryW + ipc)
+      run: .\target\release\solara.exe inject-test
+
