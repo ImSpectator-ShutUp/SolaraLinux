@@ -13,7 +13,7 @@ pub fn serve(port: u16) -> Result<(), String> {
     let url = format!("http://127.0.0.1:{port}");
     println!("solara ui  {url}");
     println!("ctrl-c to stop");
-    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    open_browser(&url);
     for stream in listener.incoming().flatten() {
         thread::spawn(move || handle(stream));
     }
@@ -227,4 +227,16 @@ fn parse_hex_bytes(s: &str) -> Option<Vec<u8>> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).ok())
         .collect()
+}
+
+#[cfg(unix)]
+fn open_browser(url: &str) {
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+#[cfg(windows)]
+fn open_browser(url: &str) {
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
 }
