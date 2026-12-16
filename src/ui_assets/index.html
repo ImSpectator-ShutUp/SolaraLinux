@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>solara</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">SOLARA<span>.</span></div>
+    <div class="sub">linux roblox toolkit</div>
+    <div class="grow"></div>
+    <div class="dot" id="dot"></div>
+    <div class="sub" id="status">idle</div>
+    <button class="ghost sm" onclick="refresh()">Refresh</button>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <header>
+        <h2>Targets</h2>
+        <div class="grow"></div>
+        <span class="chip" id="count">0</span>
+      </header>
+      <div class="body flush">
+        <table class="targets">
+          <thead><tr><th>pid</th><th>process</th><th>ns</th><th>flatpak</th><th></th></tr></thead>
+          <tbody id="rows"><tr><td colspan="5" class="empty">scanning…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header>
+        <h2>Execute</h2>
+        <div class="grow"></div>
+        <span class="chip" id="target">no target</span>
+      </header>
+      <div class="body">
+        <textarea id="script" spellcheck="false">print("hello from solara")</textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="primary" id="btnExec" onclick="run()" disabled>Execute</button>
+          <button class="ghost sm" onclick="toggleHint()">?</button>
+          <div class="grow"></div>
+          <span class="sub" style="font-size:9.5px">ctrl+enter</span>
+        </div>
+        <div id="hint" class="sub" style="display:none;margin-top:10px;line-height:1.7;text-transform:none;letter-spacing:0;font-size:11px">
+          Attach first. The payload currently echoes scripts back — injection and IPC are
+          live, the Luau VM hook is not. See README.
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header><h2>Memory</h2></header>
+      <div class="body">
+        <div class="row"><span class="lbl">addr</span><input id="addr" placeholder="0x7f..."></div>
+        <div class="row"><span class="lbl">len</span><input id="len" value="64"></div>
+        <div class="row">
+          <button id="btnRead" onclick="readMem()" disabled>Read</button>
+          <div class="grow"></div>
+        </div>
+        <div class="row" style="margin-top:14px"><span class="lbl">pattern</span><input id="pat" placeholder="deadbeef"></div>
+        <div class="row">
+          <button id="btnScan" onclick="scanMem()" disabled>Scan</button>
+          <div class="grow"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel logpanel">
+      <header>
+        <h2>Output</h2>
+        <div class="grow"></div>
+        <button class="ghost sm" onclick="clearLog()">Clear</button>
+      </header>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
