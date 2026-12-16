@@ -1,0 +1,24 @@
+name: Windows
+
+on:
+  push:
+    branches: ["windows"]
+  pull_request:
+    branches: ["windows"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Toolchain
+      run: rustc --version && cargo --version
+    - name: Build
+      run: cargo build --release --verbose
+    - name: Test
+      run: cargo test --verbose
