@@ -127,3 +127,31 @@ pub fn find_targets() -> Vec<(i32, String, Option<String>)> {
     }
     found
 }
+
+/// Any process whose comm/exe contains the filter.
+pub fn find_named(filter: &str) -> Vec<(i32, String, Option<String>)> {
+    let needle = filter.to_lowercase();
+    let mut found = Vec::new();
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for entry in rd.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else {
+                continue;
+            };
+            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            let exe = fs::read_link(format!("/proc/{pid}/exe"))
+                .map(|p| {
+                    p.file_name()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                })
+                .unwrap_or_default();
+            if format!("{} {}", comm.trim(), exe).to_lowercase().contains(&needle) {
+                let cmd = fs::read(format!("/proc/{pid}/cmdline"))
+                    .map(|raw| String::from_utf8_lossy(&raw).replace('\0', " "))
+                    .unwrap_or_default();
+                found.push((pid, cmd, None));
+            }
+        }
+    }
+    found
+}
