@@ -1,14 +1,34 @@
+#[cfg(unix)]
 mod inject;
+#[cfg(windows)]
+#[path = "inject_win.rs"]
+mod inject;
+
+mod ipc;
+
+#[cfg(unix)]
 mod mem;
+#[cfg(windows)]
+#[path = "mem_win.rs"]
+mod mem;
+
+#[cfg(unix)]
 mod ptrace;
+#[cfg(windows)]
+#[path = "ptrace_win.rs"]
+mod ptrace;
+
+#[cfg(unix)]
 mod sober;
+#[cfg(windows)]
+#[path = "sober_win.rs"]
+mod sober;
+
 mod trace;
 mod ui;
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::linux::net::SocketAddrExt;
-use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::Path;
 use std::process::{Command, exit};
 use std::time::Duration;
@@ -104,29 +124,49 @@ fn child_mode() {
 pub(crate) fn payload_path() -> Option<String> {
     let exe = env::current_exe().ok()?;
     let dir = exe.parent()?;
-    let candidates = [
-        dir.join("libpayload.so"),
-        dir.join("../lib/solara/libpayload.so"),
-        dir.join("../payload/libpayload.so"),
-        dir.join("../../payload/libpayload.so"),
-        dir.join("../../target/release/libpayload.so"),
+    #[cfg(unix)]
+    let names = [
+        "libpayload.so",
+        "../lib/solara/libpayload.so",
+        "../payload/libpayload.so",
+        "../../payload/libpayload.so",
+        "../../target/release/libpayload.so",
     ];
-    candidates
+    #[cfg(windows)]
+    let names = [
+        "payload.dll",
+        "libpayload.dll",
+        "../lib/solara/payload.dll",
+        "../../payload/payload.dll",
+        "../../target/release/payload.dll",
+    ];
+    names
         .iter()
+        .map(|n| dir.join(n))
         .find(|p| p.exists())
         .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()).display().to_string())
 }
 
 fn inject_test(hold: bool) {
     let so = payload_path().unwrap_or_else(|| {
-        die("libpayload.so not found. build it: cargo build --release -p payload")
+        die("payload not found. build it: cargo build --release -p payload")
     });
     println!("payload: {so}");
 
+    #[cfg(unix)]
     let mut child = Command::new("sleep")
         .arg("1000")
         .spawn()
         .unwrap_or_else(|e| die(&format!("spawn target: {e}")));
+    #[cfg(windows)]
+    let mut child = {
+        let exe = env::current_exe().unwrap_or_else(|e| die(&format!("current_exe: {e}")));
+        Command::new(exe)
+            .arg("--child")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| die(&format!("spawn target: {e}")))
+    };
     let pid = child.id() as i32;
     println!("target:  pid={pid}");
 
@@ -140,11 +180,9 @@ fn inject_test(hold: bool) {
 
     let mut ready = false;
     for _ in 0..50 {
-        if let Ok(addr) = abstract_addr(pid) {
-            if UnixStream::connect_addr(&addr).is_ok() {
-                ready = true;
-                break;
-            }
+        if ipc::ready(pid) {
+            ready = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -152,7 +190,7 @@ fn inject_test(hold: bool) {
         let _ = child.kill();
         die("payload socket never appeared (solara_payload_start not called?)");
     }
-    println!("socket:  @solara-exec-{pid} (abstract)");
+    println!("socket:  {}", ipc::describe(pid));
 
     let script = b"print('hello from solara')";
     match send_script(pid, script) {
@@ -175,26 +213,8 @@ fn inject_test(hold: bool) {
     let _ = child.wait();
 }
 
-fn abstract_addr(pid: i32) -> Result<SocketAddr, String> {
-    let name = format!("solara-exec-{pid}");
-    SocketAddr::from_abstract_name(name.as_bytes()).map_err(|e| format!("abstract addr: {e}"))
-}
-
 pub(crate) fn send_script(pid: i32, script: &[u8]) -> Result<String, String> {
-    let addr = abstract_addr(pid)?;
-    let mut s = UnixStream::connect_addr(&addr)
-        .map_err(|e| format!("connect @solara-exec-{pid}: {e}"))?;
-    s.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    s.write_all(&(script.len() as u32).to_le_bytes())
-        .map_err(|e| e.to_string())?;
-    s.write_all(script).map_err(|e| e.to_string())?;
-
-    let mut hdr = [0u8; 4];
-    s.read_exact(&mut hdr).map_err(|e| e.to_string())?;
-    let len = u32::from_le_bytes(hdr) as usize;
-    let mut buf = vec![0u8; len];
-    s.read_exact(&mut buf).map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    ipc::send(pid, script)
 }
 
 fn read_script_arg(arg: &str) -> Vec<u8> {
@@ -207,11 +227,21 @@ fn read_script_arg(arg: &str) -> Vec<u8> {
 }
 
 fn usage() {
+    let head = if cfg!(windows) {
+        "solara - windows roblox process toolkit"
+    } else {
+        "solara - linux roblox process toolkit"
+    };
+    let inject_usage = if cfg!(windows) {
+        "  solara inject <pid> <path.dll>     CreateRemoteThread + LoadLibraryW inject"
+    } else {
+        "  solara inject <pid> <path.so>      ptrace+dlopen inject a shared object"
+    };
     println!(
-        "solara - linux roblox process toolkit\n\
+        "{head}\n\
          \n\
          recon:\n\
-         \x20 solara find                       list roblox/wine/sober processes + ns status\n\
+         \x20 solara find                       list roblox/wine processes\n\
          \x20 solara maps <pid> [filter]        memory map of a process\n\
          \x20 solara scan <pid> <hex>           scan writable regions for a byte pattern\n\
          \n\
@@ -219,12 +249,8 @@ fn usage() {
          \x20 solara read <pid> <addr> <len>    hexdump remote memory\n\
          \x20 solara write <pid> <addr> <hex>   write bytes to remote memory\n\
          \n\
-         sober:\n\
-         \x20 solara sober info <pid>           namespace + flatpak info\n\
-         \x20 solara sober enter <pid> [cmd..]  enter target ns (shell by default)\n\
-         \n\
          execute:\n\
-         \x20 solara inject <pid> <path.so>     ptrace+dlopen inject a shared object\n\
+         {inject_usage}\n\
          \x20 solara exec <pid> <script|file>   send script to injected payload\n\
          \x20 solara inject-test                end-to-end inject+ipc self-test\n\
          \n\
@@ -232,8 +258,7 @@ fn usage() {
          \x20 solara selftest                   verify attach/read/write/scan\n\
          \n\
          addresses/patterns are hex, 0x prefix optional\n\
-         needs same-UID target; ptrace_scope=0 or root for non-child processes\n\
-         sober runs in a flatpak sandbox: use 'solara sober enter' first, or run root"
+         needs permission to open the target process (elevated for protected games)"
     );
 }
 
