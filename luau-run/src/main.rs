@@ -18,7 +18,11 @@ fn show(v: &Value) -> String {
         Value::Integer(i) => i.to_string(),
         Value::Number(n) => n.to_string(),
         Value::String(s) => s.to_string_lossy().to_string(),
-        other => format!("{other}"),
+        Value::Table(_) => "table".to_string(),
+        Value::Function(_) => "function".to_string(),
+        Value::Thread(_) => "thread".to_string(),
+        Value::UserData(_) => "userdata".to_string(),
+        _ => "value".to_string(),
     }
 }
 
