@@ -11,7 +11,7 @@ embedded-payload = []
 libc = "0.2"
 
 [workspace]
-members = [".", "payload"]
+members = [".", "payload", "luau-run"]
 default-members = [".", "payload"]
 
 [profile.release]
